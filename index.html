@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>hacking our data (wcptlanonym)</title>
+<style>
+  :root{
+    --bg:#04050a; --accent:#7fffd4; --red:#ff3b3b; --muted:#9fbccf; --glass: rgba(255,255,255,0.03);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", monospace;
+  }
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#020205 0%, #071019 100%);font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;color:#dff7fb}
+  .stage{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:28px;gap:16px;position:relative;overflow:hidden}
+  header{width:100%;max-width:980px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  h1{font-family:var(--mono);letter-spacing:2px;margin:0;font-size:20px}
+  .controls{display:flex;gap:10px;align-items:center}
+  .btn{background:var(--glass);border:1px solid rgba(255,255,255,0.04);padding:8px 12px;border-radius:10px;cursor:pointer;color:#e6eef6;font-weight:700}
+  .panel{width:100%;max-width:980px;background:linear-gradient(180deg, rgba(6,10,16,0.85), rgba(10,14,20,0.7));border-radius:12px;padding:14px;border:1px solid rgba(255,255,255,0.03);box-shadow:0 18px 40px rgba(0,0,0,0.6)}
+  .top-row{display:flex;gap:12px}
+  .left{flex:1}
+  .right{width:360px}
+  .terminal{height:260px;background:#02050a;border-radius:8px;padding:12px;font-family:var(--mono);font-size:13px;line-height:1.35;color:#bfeef7;overflow:auto;border:1px solid rgba(255,255,255,0.03)}
+  .matrix{height:260px;background:#000;border-radius:8px;padding:6px;color:#7fffd4;font-family:var(--mono);overflow:hidden;position:relative;border:1px solid rgba(255,255,255,0.02)}
+  .fake-tiles{display:flex;gap:10px;margin-top:12px}
+  .tile{flex:1;background:linear-gradient(180deg, rgba(255,255,255,0.015), rgba(255,255,255,0.02));padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);font-size:13px;color:var(--muted)}
+  .tile h3{margin:0;font-size:13px;color:#fff;font-family:var(--mono);letter-spacing:1px}
+  .popup{position:fixed;left:20px;bottom:20px;background:linear-gradient(180deg,#101217 0%,#08090c 100%);border:1px solid rgba(255,255,255,0.04);padding:10px 12px;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,0.6);z-index:60;font-family:var(--mono);color:#dff7fb}
+  .floating-popup{position:fixed;z-index:70;background:linear-gradient(180deg,#0b0b0f,#070709);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);box-shadow:0 10px 30px rgba(0,0,0,0.5);min-width:220px}
+  .floating-popup .tag{font-size:11px;opacity:.8;color:var(--muted)}
+  .glitch{position:absolute;inset:0;pointer-events:none;mix-blend-mode:overlay;opacity:.85;z-index:5;background-image:linear-gradient(transparent 0 60%, rgba(0,0,0,0.12) 61% 100%)}
+  .scan{position:absolute;inset:0;background-image:repeating-linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,0.02) 1px);pointer-events:none;mix-blend-mode:multiply;opacity:.55}
+  .flash{position:fixed;inset:0;background:radial-gradient(circle at 50% 30%, rgba(255,59,59,0.20), rgba(0,0,0,0));pointer-events:none;z-index:40;opacity:0;transition:200ms}
+  .flash.on{opacity:1;animation:flashPulse 700ms ease-in-out}
+  @keyframes flashPulse{0%{opacity:0}30%{opacity:1}100%{opacity:0}}
+  .disclaimer{position:fixed;right:12px;bottom:12px;background:rgba(0,0,0,0.45);padding:8px 10px;border-radius:8px;font-size:12px;color:#cfeff6;z-index:80}
+  .data-burst{font-family:var(--mono);font-size:12px;color:#9fe8ff;height:180px;overflow:auto;padding:8px;background:linear-gradient(180deg, rgba(4,8,12,0.6), rgba(2,4,6,0.6));border-radius:8px;border:1px solid rgba(255,255,255,0.03)}
+  .faux-list{list-style:none;padding:0;margin:6px 0 0 0}
+  .faux-list li{padding:6px 8px;border-radius:6px;background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.02));margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
+  .small{font-size:12px;opacity:.85}
+  .bigstatus{font-family:var(--mono);font-size:15px;color:var(--red);letter-spacing:1px}
+  .hex{font-family:var(--mono);font-size:12px;line-height:1.4;color:#9fe8ff}
+  .dim{opacity:.7}
+  /* responsive */
+  @media (max-width:880px){.right{width:300px}.top-row{flex-direction:column}.matrix,.terminal{height:200px}}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <header>
+    <h1>Pelacakan Nomor</h1>
+    <div class="controls">
+      <button class="btn" id="startBtn">LACAK</button>
+      <button class="btn" id="stopBtn" style="display:none">LEDAKAN PERANGKAT</button>
+    </div>
+  </header>
+
+  <div class="panel top-row">
+    <div class="left">
+      <div class="terminal" id="terminal">
+        <div id="termContent">database. (Identita Nomor)</div>
+      </div>
+      <div class="fake-tiles">
+        <div class="tile">
+          <h3>Live Feed</h3>
+          <div class="small dim" id="liveFeed">no activity</div>
+        </div>
+        <div class="tile">
+          <h3>Status</h3>
+          <div class="small dim" id="statusText">Monitoring (Tracking)</div>
+        </div>
+        <div class="tile">
+          <h3>Progress</h3>
+          <div class="small dim" style="margin-top:6px"><div style="background:rgba(255,255,255,0.03);border-radius:6px;padding:6px"><div id="prog" style="height:10px;width:0%;border-radius:6px;background:linear-gradient(90deg,#ff3b3b,#7fffd4)"></div></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="matrix" id="matrix">
+        <!-- matrix rain rendered by JS -->
+      </div>
+      <div style="height:12px"></div>
+      <div class="data-burst" id="burst">
+        <div style="font-weight:700;margin-bottom:6px">Location Nomber (Tracking)</div>
+        <div id="jsonDump" class="hex dim">{ ... }</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:12px">
+    <div style="display:flex;gap:12px;align-items:flex-start">
+      <div style="flex:1">
+        <div style="font-weight:700;margin-bottom:8px">Recent Contacts (Tracking)</div>
+        <ul class="faux-list" id="contacts">
+          <!-- filled by JS -->
+        </ul>
+      </div>
+      <div style="width:240px">
+        <div style="font-weight:700;margin-bottom:8px">Files found (Tracking)</div>
+        <div class="small dim" id="filesArea">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="floating-popup" id="fp1" style="right:18px;top:22px;display:none">ALERT: <span class="tag">hacking our database</span></div>
+<div class="floating-popup" id="fp2" style="left:18px;top:72px;display:none">EXFILTRATION: <span class="tag">0 KB/s (hacking)</span></div>
+<div class="popup" id="mini" style="display:none">HACKING</div>
+<div class="flash" id="flash"></div>
+<div class="glitch"></div>
+<div class="scan"></div>
+<div class="disclaimer"> WCPTLANONYM GOODBYE</div>
+
+<script>
+// Enhanced prank: matrix rain + fake data dumps + contacts + file list
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const term = document.getElementById('termContent');
+const matrix = document.getElementById('matrix');
+const burst = document.getElementById('jsonDump');
+const contactsEl = document.getElementById('contacts');
+const filesArea = document.getElementById('filesArea');
+const prog = document.getElementById('prog');
+const fp1 = document.getElementById('fp1');
+const fp2 = document.getElementById('fp2');
+const mini = document.getElementById('mini');
+const flash = document.getElementById('flash');
+let matrixInterval, feedInterval, beepOsc, audioCtx, vibInterval, jitter;
+
+// helper: fake names / phones / app list
+const names = ['Contact','Contact','Contact','Contact','Contact','Contact','Contact','Contact','Contact','Contact'];
+const apps = ['WhatsApp','Gallery','Chrome','Instagram','GDrive','Messages','Contacts','Maps','Maps','Mail'];
+const files = ['IMG_20250412_001.jpg','SMS_backup_2025.db','notes_private.txt','voice_memo_03.m4a','wallet_backup.enc','locations.kml'];
+
+function randPick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+
+function startPrank(){
+  startBtn.style.display='none'; stopBtn.style.display='inline-block';
+  term.textContent = 'Starting enhanced hacking... (user gesture enabled)';
+
+  // enter fullscreen if possible
+  try{ document.documentElement.requestFullscreen().catch(()=>{}); }catch(e){}
+
+  // matrix rain
+  startMatrix();
+
+  // fake feed: cycles of messages
+  const msgs = [
+    'Scanning device partitions... (hacking)',
+    'Enumerating installed apps: ' + apps.slice(0,4).join(', '),
+    'Reading contact metadata (simulated)...',
+    'Collecting timestamps & GPS cache (simulated)...',
+    'Packaging visual payload (harmless)...'
+  ];
+  let i=0;
+  feedInterval = setInterval(()=>{
+    term.textContent += '\n' + msgs[i++ % msgs.length];
+    term.parentElement.scrollTop = term.parentElement.scrollHeight;
+  },900);
+
+  // populate contacts (simulated, partially obfuscated)
+  renderContacts();
+  renderFiles();
+
+  // fake JSON dump with anonymized-looking fields
+  burst.textContent = generateFakeDump();
+
+  // progress animation
+  let p=0; const progT = setInterval(()=>{ p+= Math.floor(Math.random()*12)+4; if(p>100) p=100; prog.style.width = p+'%'; if(p>=100){ clearInterval(progT); fp1.style.display='block'; fp1.innerHTML = 'ALERT: <span class="tag">SIMULATION COMPLETE</span>'; mini.style.display='block'; mini.textContent='PRANK MODE — simulated only'; } }, 700);
+
+  // fake exfiltration speed update
+  let ex = 0; const exT = setInterval(()=>{ ex += Math.floor(Math.random()*80); let kb = (ex).toLocaleString(); fp2.style.display='block'; fp2.innerHTML = 'EXFILTRATION: <span class="tag">'+ kb +' KB/s (simulated)</span>'; if(ex>1200) clearInterval(exT); }, 500);
+
+  // vibration + audio (must be user gesture)
+  if(navigator.vibrate){ navigator.vibrate([200,100,200]); vibInterval = setInterval(()=>navigator.vibrate([120,60,120]), 2200); }
+  try{
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    beepOsc = audioCtx.createOscillator(); const g = audioCtx.createGain(); beepOsc.type='sawtooth'; beepOsc.frequency.value = 180; g.gain.value=0.0001; beepOsc.connect(g); g.connect(audioCtx.destination); beepOsc.start();
+    let t=0; const bInt = setInterval(()=>{
+      g.gain.cancelScheduledValues(audioCtx.currentTime); g.gain.setValueAtTime(0.0001, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.06, audioCtx.currentTime + 0.02); setTimeout(()=>g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.12),160); t++; if(t>18) clearInterval(bInt);
+    },300);
+    beepOsc._int = bInt;
+  }catch(e){ console.warn('audio blocked', e); }
+
+  // small screen jitter
+  jitter = setInterval(()=>{ document.getElementById('stage').style.transform = `translate(${(Math.random()*10-5).toFixed(2)}px, ${(Math.random()*10-5).toFixed(2)}px) rotate(${(Math.random()*1-0.5).toFixed(2)}deg)`; setTimeout(()=>document.getElementById('stage').style.transform='',(120)); }, 700);
+
+  // occasional flash
+  const flashTimer = setInterval(()=>{ flash.classList.add('on'); setTimeout(()=>flash.classList.remove('on'),550); }, 2600);
+  window._prank_timers = [feedInterval, flashTimer];
+}
+
+function stophack(){
+  startBtn.style.display='inline-block'; stopBtn.style.display='none';
+  // clear intervals
+  try{ clearInterval(feedInterval); }catch(e){}
+  try{ clearInterval(matrixInterval); }catch(e){}
+  if(beepOsc){ try{ clearInterval(beepOsc._int); beepOsc.stop(); }catch(e){} beepOsc=null; }
+  if(audioCtx){ try{ audioCtx.close(); }catch(e){} audioCtx=null; }
+  if(vibInterval){ clearInterval(vibInterval); navigator.vibrate(0); }
+  try{ if(jitter) clearInterval(jitter); }catch(e){}
+  fp1.style.display='none'; fp2.style.display='none'; mini.style.display='none'; flash.classList.remove('on');
+  term.textContent = 'Ledakan Perangkat.';
+  prog.style.width='0%'; burst.textContent = '{ ... }'; contactsEl.innerHTML=''; filesArea.textContent='—';
+  try{ if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); }catch(e){}
+}
+
+// fake content generators
+function renderContacts(){ contactsEl.innerHTML='';
+  for(let i=0;i<6;i++){ const n = randPick(names); const num = obfuscatePhone('08'+(Math.floor(Math.random()*90000000)+10000000)); const item = document.createElement('li'); item.innerHTML = `<span>${n}</span><span class="dim">${num}</span>`; contactsEl.appendChild(item); }
+}
+function renderFiles(){ filesArea.textContent = files.slice(0,4).map((f,idx)=> (idx+1)+'. '+f).join('\n'); }
+function generateFakeDump(){
+  const dump = {
+    device_id: 'SIM-'+Math.random().toString(36).slice(2,10).toUpperCase(),
+    user_alias: randPick(['user_a','owner','primary','me','admin']),
+    contacts_count: 247,
+    recent_apps: apps.slice(0,6),
+    last_location: {lat: -6.2 + (Math.random()*0.1-0.05), lng:106.8 + (Math.random()*0.1-0.05)},
+    tokens: '***REDACTED***',
+    snapshot: 'ENCRYPTED (Tracking)'
+  };
+  return JSON.stringify(dump, null, 2);
+}
+function obfuscatePhone(s){ return s.slice(0,4)+'-'+s.slice(4,8)+'-xxxx'; }
+
+// MATRIX RAIN - simple canvas render inside .matrix
+function startMatrix(){
+  matrix.innerHTML = '';
+  const canvas = document.createElement('canvas'); matrix.appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+  function resize(){ canvas.width = matrix.clientWidth; canvas.height = matrix.clientHeight; }
+  resize(); window.addEventListener('resize', resize);
+  const cols = Math.floor(canvas.width / 12);
+  const ypos = Array(cols).fill(0);
+  matrixInterval = setInterval(()=>{
+    ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = '#7fffd4'; ctx.font = '12px monospace';
+    for(let i=0;i<ypos.length;i++){
+      const text = Math.random() > 0.7 ? Math.floor(Math.random()*10) : String.fromCharCode(97+Math.floor(Math.random()*26));
+      ctx.fillText(text, i*12, ypos[i]*12);
+      if(ypos[i]*12 > canvas.height && Math.random() > 0.975) ypos[i]=0; else ypos[i]++;
+    }
+  },50);
+}
+
+startBtn.addEventListener('click', startPrank);
+stopBtn.addEventListener('click', stopPrank);
+
+// helper
+function randPick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+
+// initial small filler
+burst.textContent = '{ ... }';
+</script>
+</body>
+</html>
